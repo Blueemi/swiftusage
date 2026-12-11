@@ -715,10 +715,11 @@ struct LimitsTests {
     // MARK: More providers and logins
 
     @Test func antigravityReadsItsKeychainLogin() throws {
-        let json = #"{"token":{"access_token":"ya29.a","refresh_token":"1//r","expiry":"2026-10-19T17:00:00.5+02:00"}}"#
+        let json = #"{"id_token_email":"user@example.com","token":{"access_token":"ya29.a","refresh_token":"1//r","expiry":"2026-10-19T17:00:00.5+02:00"}}"#
         let login = try #require(AntigravityLimits.login("go-keyring-base64:" + Data(json.utf8).base64EncodedString()))
         #expect(login.access == "ya29.a")
         #expect(login.refresh == "1//r")
+        #expect(login.email == "user@example.com")
         #expect(login.expires == Date(timeIntervalSince1970: Timestamp.parse("2026-10-19T15:00:00.5Z")!))
         #expect(AntigravityLimits.login("Bearer ya29.b")?.access == "ya29.b")
         #expect(AntigravityLimits.login("  ") == nil)
@@ -890,6 +891,207 @@ struct LimitsTests {
         #expect(first.token == nil)
         let second = await HTTP.$transport.withValue({ _ in replies.withLock { $0.removeFirst() } }) { await source.session(for: login) }
         #expect(second.token == "renewed")
+    }
+
+    @Test func antigravitySendsClientAgentAndReadsUsageFromEitherHost() async {
+        let seen = Mutex<[(host: String, path: String, agent: String?)]>([])
+        let card = await HTTP.$transport.withValue({ request in
+            let host = request.url?.host ?? ""
+            let path = request.url?.path ?? ""
+            seen.withLock { $0.append((host, path, request.value(forHTTPHeaderField: "User-Agent"))) }
+            if path.hasSuffix("retrieveUserQuotaSummary") {
+                if host == "daily-cloudcode-pa.googleapis.com" {
+                    // Untouched on daily; prod holds the real usage.
+                    return HTTP.Response(status: 200, headers: [:], data: Data(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-11-21T00:00:00Z"},{"bucketId":"gemini-weekly","remainingFraction":1,"resetTime":"2026-11-27T19:00:00Z"}]},{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-5h","remainingFraction":1},{"bucketId":"3p-weekly","remainingFraction":1}]}]}"#.utf8))
+                }
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.91,"resetTime":"2026-11-20T23:22:49Z"},{"bucketId":"gemini-weekly","remainingFraction":0.85,"resetTime":"2026-11-26T23:26:29Z"}]},{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-5h","remainingFraction":1},{"bucketId":"3p-weekly","remainingFraction":1}]}]}"#.utf8))
+            }
+            if path.hasSuffix("loadCodeAssist") {
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}"#.utf8))
+            }
+            return HTTP.Response(status: 404, headers: [:], data: Data())
+        }) {
+            await Self.antigravity().limits(AntigravityLimits.Session(token: "tok", email: "a@b.c"), id: "antigravity:a@b.c", provider: .antigravity)
+        }
+
+        let requests = seen.withLock { $0 }
+        #expect(requests.first?.host == "daily-cloudcode-pa.googleapis.com")
+        #expect(requests.allSatisfy { $0.agent == AntigravityLimits.clientAgent })
+        #expect(card.plan == "Ultra")
+        #expect(card.meters.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"])
+        #expect(card.meters.map(\.used) == [9, 15, 0, 0])
+        #expect(card.meters.first?.resetsAt == Date(timeIntervalSince1970: Timestamp.parse("2026-11-20T23:22:49Z")!))
+    }
+
+    @Test func antigravityModelFallbackPrefersTheHostWithUsage() async {
+        let card = await HTTP.$transport.withValue({ request in
+            let host = request.url?.host ?? ""
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("retrieveUserQuotaSummary") {
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"groups":[]}"#.utf8))
+            }
+            if path.hasSuffix("fetchAvailableModels") {
+                let fraction = host == "daily-cloudcode-pa.googleapis.com" ? "1" : "0.7"
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"models":{"gemini-3.8-flash-high":{"displayName":"Gemini 3.8 Flash (High)","quotaInfo":{"remainingFraction":\#(fraction),"resetTime":"2026-11-20T23:22:49Z"}}}}"#.utf8))
+            }
+            return HTTP.Response(status: 200, headers: [:], data: Data("{}".utf8))
+        }) {
+            await Self.antigravity().limits(AntigravityLimits.Session(token: "tok", email: "a@b.c"), id: "antigravity:a@b.c", provider: .antigravity)
+        }
+        #expect(card.meters.map(\.id) == ["gemini-5h"])
+        #expect(card.meters.map(\.used) == [30])
+    }
+
+    @Test func antigravityClientVersionPrefersNewerInstalledApp() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("swiftusage-agy-ver-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func app(version: String) throws -> URL {
+            let bundle = root.appendingPathComponent(UUID().uuidString + ".app")
+            try FileManager.default.createDirectory(at: bundle.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleShortVersionString": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: bundle.appendingPathComponent("Contents/Info.plist"))
+            return bundle
+        }
+        #expect(AntigravityLimits.clientVersion(app: try app(version: "2.99.0")) == "2.99.0")
+        #expect(AntigravityLimits.clientVersion(app: try app(version: "1.5.13")) == "2.33.0")
+        #expect(AntigravityLimits.clientVersion(app: try app(version: "not-a-version")) == "2.33.0")
+        #expect(AntigravityLimits.clientVersion(app: root.appendingPathComponent("missing.app")) == "2.33.0")
+    }
+
+    /// `agy usage --json` as `agy` 1.5.28 prints it, cut down.
+    static let agyUsage = #"{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t25%\n","command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit.","groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-12-12T22:30:47Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.9890215396881104,"reset_time":"2026-12-10T20:51:39Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0,"reset_time":"2026-12-12T00:08:31Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}"#
+
+    /// A keychain holding the Antigravity app's login: an access token that lasts, for `email`.
+    static func antigravityKeychain(email: String) -> @Sendable (Keychain.Item) -> Keychain.Reading {
+        { item in
+            item.account == "antigravity"
+                ? .password(#"{"id_token_email":"\#(email)","token":{"access_token":"own","expiry":"2099-01-01T00:00:00Z"}}"#)
+                : .missing
+        }
+    }
+
+    @Test func antigravityReadsAgyUsage() throws {
+        let meters = try #require(AntigravityLimits.usageMeters(Self.agyUsage + "\n"))
+        // The five-hour Claude limit is off while its week is used up, and is left out.
+        #expect(meters.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-weekly"])
+        #expect(meters.map(\.label) == ["Gemini Session", "Gemini Weekly", "Claude Weekly"])
+        #expect(meters.map(\.used) == [1, 75, 100])
+        let periods: [TimeInterval?] = [5 * .hour, .week, .week]
+        #expect(meters.map(\.period) == periods)
+        #expect(meters.first?.resetsAt == Date(timeIntervalSince1970: Timestamp.parse("2026-12-10T20:51:39Z")!))
+        #expect(AntigravityLimits.usageMeters("A new version is available.\n" + Self.agyUsage)?.count == 3)
+        // An `agy` from before the command, and an answer without the summary.
+        #expect(AntigravityLimits.usageMeters("Error: unknown subcommand: usage\n") == nil)
+        #expect(AntigravityLimits.usageMeters(#"{"status":"ERROR","response":"not signed in"}"#) == nil)
+    }
+
+    @Test func antigravityKnowsWhoAgyIsSignedInAs() {
+        #expect(AntigravityLimits.signedInAccount("Signed in as a@b.c (Google OAuth).\n") == "a@b.c")
+        #expect(AntigravityLimits.signedInAccount("Signed in as a@b.c.") == "a@b.c")
+        #expect(AntigravityLimits.signedInAccount("Signed in as Pay-as-you-go") == nil)
+        #expect(AntigravityLimits.signedInAccount("not signed in; run 'agy login' to sign in") == nil)
+    }
+
+    @Test func antigravityReadsItsLimitsFromAgyAndOnlyThePlanFromGoogle() async {
+        let nowhere = URL(fileURLWithPath: "/tmp/nonexistent-swiftusage-agy-\(UUID().uuidString)")
+        let asked = Mutex<[[String]]>([])
+        let agy = AntigravityLimits.Agy { arguments in
+            asked.withLock { $0.append(arguments) }
+            switch arguments.first {
+            case "usage": return Command.Output(status: 0, text: Self.agyUsage)
+            case "login": return Command.Output(status: 0, text: "Signed in as A@b.c (Google OAuth).\n")
+            default: return nil
+            }
+        }
+        let paths = Mutex<[String]>([])
+        let cards = await HTTP.$transport.withValue({ request in
+            paths.withLock { $0.append(request.url?.path ?? "") }
+            if request.url?.path.hasSuffix("loadCodeAssist") == true {
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}"#.utf8))
+            }
+            return HTTP.Response(status: 500, headers: [:], data: Data())
+        }) {
+            await Self.antigravity().fetch(home: nowhere, keychain: Self.antigravityKeychain(email: "a@b.c"), agy: agy)
+        }
+        #expect(cards.map(\.id) == ["antigravity:a@b.c"])
+        #expect(cards.first?.account == "A@b.c")
+        #expect(cards.first?.plan == "Ultra")
+        #expect(cards.first?.problem == nil)
+        #expect(cards.first?.meters.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-weekly"])
+        #expect(asked.withLock { $0 } == [["usage", "--json"], ["login", "--status"]])
+        #expect(!paths.withLock { $0 }.isEmpty)
+        #expect(paths.withLock { $0 }.allSatisfy { $0.hasSuffix("loadCodeAssist") })
+    }
+
+    @Test func antigravityTakesNoPlanFromAnotherAccountsLogin() async {
+        let nowhere = URL(fileURLWithPath: "/tmp/nonexistent-swiftusage-agy-\(UUID().uuidString)")
+        let agy = AntigravityLimits.Agy { arguments in
+            arguments.first == "usage" ? Command.Output(status: 0, text: Self.agyUsage) : Command.Output(status: 0, text: "Signed in as a@b.c (Google OAuth).\n")
+        }
+        let requests = Mutex(0)
+        let cards = await HTTP.$transport.withValue({ _ in
+            requests.withLock { $0 += 1 }
+            return HTTP.Response(status: 200, headers: [:], data: Data(#"{"paidTier":{"id":"g1-ultra-tier"}}"#.utf8))
+        }) {
+            await Self.antigravity().fetch(home: nowhere, keychain: Self.antigravityKeychain(email: "other@b.c"), agy: agy)
+        }
+        #expect(cards.map(\.id) == ["antigravity:a@b.c"])
+        #expect(cards.first?.plan == nil)
+        #expect(cards.first?.meters.count == 3)
+        #expect(requests.withLock { $0 } == 0)
+    }
+
+    @Test func antigravityAsksGoogleItselfWhenAgyCantSay() async {
+        let nowhere = URL(fileURLWithPath: "/tmp/nonexistent-swiftusage-agy-\(UUID().uuidString)")
+        let asked = Mutex<[[String]]>([])
+        // An `agy` from before `agy usage`.
+        let agy = AntigravityLimits.Agy { arguments in
+            asked.withLock { $0.append(arguments) }
+            return Command.Output(status: 1, text: "")
+        }
+        let cards = await HTTP.$transport.withValue({ request in
+            if request.url?.path.hasSuffix("retrieveUserQuotaSummary") == true {
+                return HTTP.Response(status: 200, headers: [:], data: Data(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.75}]}]}"#.utf8))
+            }
+            return HTTP.Response(status: 200, headers: [:], data: Data("{}".utf8))
+        }) {
+            await Self.antigravity().fetch(home: nowhere, keychain: Self.antigravityKeychain(email: "a@b.c"), agy: agy)
+        }
+        #expect(cards.map(\.id) == ["antigravity:a@b.c"])
+        #expect(cards.first?.meters.map(\.id) == ["gemini-5h"])
+        #expect(cards.first?.meters.map(\.used) == [25])
+        #expect(asked.withLock { $0 } == [["usage", "--json"]])
+    }
+
+    @Test func agyIsntRunWhileItsKeychainLoginWouldMakeMacOSAsk() async {
+        let nowhere = URL(fileURLWithPath: "/tmp/nonexistent-swiftusage-agy-\(UUID().uuidString)")
+        let asked = Mutex(0)
+        let agy = AntigravityLimits.Agy { _ in
+            asked.withLock { $0 += 1 }
+            return Command.Output(status: 0, text: Self.agyUsage)
+        }
+        let cards = await Self.antigravity().fetch(home: nowhere, keychain: { _ in .needsPermission }, agy: agy)
+        #expect(asked.withLock { $0 } == 0)
+        #expect(cards.map(\.id) == ["antigravity:keychain"])
+        #expect(cards.first?.action == .allowKeychain)
+    }
+
+    @Test func commandsAreRunToTheirEndOrStopped() async throws {
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        let printed = try #require(await Command.run(shell, ["-c", #"echo "$GREETING"; pwd -P; exit 3"#], in: URL(fileURLWithPath: "/tmp"),
+                                                     adding: ["GREETING": "hello"], timeout: 10))
+        #expect(printed == Command.Output(status: 3, text: "hello\n/private/tmp\n"))
+
+        // A helper left running with stdout open doesn't hold the reading.
+        var started = Date()
+        #expect(await Command.run(shell, ["-c", "sleep 5 & echo done"], timeout: 10)?.text == "done\n")
+        #expect(Date().timeIntervalSince(started) < 4)
+
+        started = Date()
+        #expect(await Command.run(URL(fileURLWithPath: "/bin/sleep"), ["10"], timeout: 0.5) == nil)
+        #expect(Date().timeIntervalSince(started) < 4)
+        #expect(await Command.run(URL(fileURLWithPath: "/nonexistent/tool"), [], timeout: 1) == nil)
     }
 
     @Test func cursorWeeklyPlanWithoutItsResetHasNoReset() {

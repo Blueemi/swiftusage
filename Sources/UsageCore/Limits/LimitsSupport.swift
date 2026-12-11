@@ -153,6 +153,71 @@ enum EnvironmentFolders {
     }
 }
 
+/// A coding agent's own command-line tool, run for what it prints.
+enum Command {
+    struct Output: Sendable, Equatable {
+        var status: Int32
+        var text: String
+    }
+
+    /// What `url` printed to stdout and how it exited, run from `directory` with `environment` added to the
+    /// app's. Nil when it couldn't start, or was still going after `timeout` seconds and was stopped.
+    /// Stdout goes to a file rather than a pipe, so a helper the tool leaves running can't hold the reading
+    /// open, and a large answer can't stall it.
+    static func run(_ url: URL, _ arguments: [String], in directory: URL? = nil, adding environment: [String: String] = [:],
+                    timeout: TimeInterval) async -> Output? {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("swiftusage-\(UUID().uuidString).out")
+        guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let stdout = try? FileHandle(forWritingTo: file) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) }
+        let process = Process()
+        process.executableURL = url
+        process.arguments = arguments
+        process.currentDirectoryURL = directory
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        let finished = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let wait = Wait(continuation)
+            process.terminationHandler = { _ in wait.end(finished: true) }
+            do {
+                try process.run()
+            } catch {
+                wait.end(finished: false)
+                return
+            }
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if wait.end(finished: false) { kill(pid, SIGTERM) }
+            }
+        }
+        try? stdout.close()
+        guard finished else { return nil }
+        return Output(status: process.terminationStatus, text: String(decoding: (try? Data(contentsOf: file)) ?? Data(), as: UTF8.self))
+    }
+
+    /// Waiting for a process to exit, which ends once: when it exits or when its time is up.
+    private final class Wait: Sendable {
+        private let continuation: Mutex<CheckedContinuation<Bool, Never>?>
+
+        init(_ continuation: CheckedContinuation<Bool, Never>) {
+            self.continuation = Mutex(continuation)
+        }
+
+        /// Whether this call was the one that ended it.
+        @discardableResult
+        func end(finished: Bool) -> Bool {
+            guard let continuation = continuation.withLock({ waiting in
+                defer { waiting = nil }
+                return waiting
+            }) else { return false }
+            continuation.resume(returning: finished)
+            return true
+        }
+    }
+}
+
 extension Int {
     /// A server's number as a whole count, rounded toward zero; one past `Int`'s range saturates rather
     /// than trapping.
