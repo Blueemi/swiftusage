@@ -15,9 +15,23 @@ public actor AntigravitySource: UsageSource {
     }
 
     public static var defaultRoots: [URL] {
-        let gemini = URL.home.appendingPathComponent(".gemini")
-        return ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-backup", "antigravity-acp"].map { gemini.appendingPathComponent($0) }
-            + [URL.home.appendingPathComponent(".config/antigravity")]
+        defaultRoots(home: .home)
+    }
+
+    static func defaultRoots(home: URL) -> [URL] {
+        let gemini = home.appendingPathComponent(".gemini")
+        var roots = ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-backup", "antigravity-acp"].map { gemini.appendingPathComponent($0) }
+            + [home.appendingPathComponent(".config/antigravity")]
+        let t3 = home.appendingPathComponent(".t3/userdata/providers/antigravity")
+        let profiles = (try? FileManager.default.contentsOfDirectory(atPath: t3.path)) ?? []
+        for profile in profiles.sorted() where !profile.hasPrefix(".") {
+            let acp = t3.appendingPathComponent(profile).appendingPathComponent("antigravity-acp")
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: acp.path, isDirectory: &isDir), isDir.boolValue {
+                roots.append(acp)
+            }
+        }
+        return roots
     }
 
     public nonisolated var watchedPaths: [String] { roots.map { $0.appendingPathComponent("conversations").path } }

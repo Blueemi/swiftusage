@@ -780,6 +780,10 @@ struct ProviderTests {
         let stats = StatsBuilder.build(data, range: .all, now: now, clock: utc)
         #expect(stats.sessions == 2)
         #expect(stats.totalTokens == 110 + 220 + 55 + 22 + 33)
+
+        let t3ACP = home.root.appendingPathComponent(".t3/userdata/providers/antigravity/profile-1/antigravity-acp")
+        try FileManager.default.createDirectory(at: t3ACP, withIntermediateDirectories: true)
+        #expect(AntigravitySource.defaultRoots(home: home.root).contains { $0.standardizedFileURL == t3ACP.standardizedFileURL })
     }
 
     @Test func cursorSymlinkedChatIsCountedTwice() async throws {
