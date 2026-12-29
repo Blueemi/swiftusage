@@ -25,7 +25,11 @@ struct LimitsTests {
         #expect(card.meters.map(\.used) == [100, 17.5, 20])
         #expect(card.meters.map(\.limit) == [100, 50, 100])
         #expect(card.notes.map(\.value) == ["1,600.0h of 2,000h", "2026-11-01", "$4.50"])
-        #expect(AmpLimits.limits("unrecognized").problem != nil)
+        var missing: [String: Date] = [:]
+        let failed = LimitsSources.update([card], with: [AmpLimits.limits("unrecognized")], asked: [.amp], missingSince: &missing)
+        #expect(failed.map(\.id) == [card.id])
+        #expect(failed.first?.problem != nil)
+        #expect(failed.first?.meters == card.meters)
     }
 
     let now = Date(timeIntervalSince1970: Timestamp.parse("2026-10-19T16:00:00Z")!)
