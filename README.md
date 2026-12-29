@@ -4,7 +4,7 @@
 </picture>
 
 <p align="center">
-  Codex · Claude Code · Cursor · Grok · OpenCode · Antigravity · Muse Code · Pi · Devin
+  Codex · Claude Code · Cursor · Grok · OpenCode · Antigravity · Muse Code · Pi · Devin · Amp
 </p>
 
 <p align="center">
@@ -78,10 +78,13 @@ Screenshot Mode in the ⋯ menu puts the panel on a black pane until it closes, 
 | Muse Code | `~/.local/share/muse/sessions/**/session.jsonl` |
 | Pi | `$PI_CODING_AGENT_DIR` or `~/.pi/agent`: `sessions/*/*.jsonl` |
 | Devin | `~/.local/share/devin`: `cli/sessions.db` and `cli-next/sessions.db` |
+| Amp | `$AMP_DATA_DIR` or `~/.local/share/amp`: `threads/T-*.json` |
 
 The variables are read from the app's own environment. Opened from Finder or at login, it doesn't see ones set in a shell profile such as `~/.zshrc`, so it reads the default folder. For Claude Code and Codex that means every folder beside it too, and every folder `CLAUDE_CONFIG_DIR` or `CODEX_HOME` has named when the app was opened from a shell; a folder that's another's through a symlink is read once. `launchctl setenv CLAUDE_CONFIG_DIR ~/somewhere` passes one to apps opened after it, until you log out, and then only that folder is read.
 
 Some history can't be counted:
+
+- **Amp** may keep threads only in the cloud. SwiftUsage doesn't download them. To include one, save `amp threads export T-…` as `T-….json` in the threads folder above. The charts estimate model costs at API rates, not the amount charged to your Amp balance.
 
 - **Cursor** keeps token counts on its servers. Its chats and messages are counted on this Mac, and its tokens and their cost come from the usage events its dashboard lists, asked for with the login Cursor keeps at most every five minutes: the whole history the first time, then the last two days, and kept in the cache folder. Until a login can read them, its tokens show as "–".
 - **Antigravity** conversations from before its SQLite format are encrypted `.pb` files and are skipped.
@@ -101,6 +104,7 @@ Each provider is asked for its limits every five minutes (Customize → General 
 | Antigravity | `agy usage` and `agy login --status` (`agy` 1.5.22 and later); else the app's and `agy`'s keychain items (`gemini`), and `agy`'s `~/.gemini/jetski-standalone-oauth-token` | Gemini and Claude pools, five-hour and weekly, and Argon's week |
 | Pi | `~/.pi/agent/auth.json` | the Claude, ChatGPT and Grok subscriptions Pi is signed in to |
 | Devin | `~/.local/share/devin/credentials.toml`, then the app's `state.vscdb` (Devin's and Devin - Next's) if Devin turns that key away | Daily and weekly quota, extra usage balance |
+| Amp | `amp usage` from `~/.amp/bin`, `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin` | Daily free allowance, paid tier's agent and orb pools, individual credits |
 
 Each Claude login is its own card, named after its organization ("Personal" for the one Anthropic makes for each person). Claude Code's access tokens last eight hours, so the login of an account you haven't used since then has run out although Claude Code could still renew it. The app renews it as Claude Code does: Anthropic hands out a new refresh token each time and retires the old one, so the renewed login goes back where Claude Code keeps it (the keychain item, through `security` as Claude Code writes it, or `.credentials.json`), with everything else kept there as it was. It holds Claude Code's own locks while it does (`.oauth_refresh.lock` in the config folder and `<folder>.lock` beside it, then `.storage-write`), reads the login again once it has them in case Claude Code renewed it meanwhile, and doesn't save over a login signed in since. A login in use is left to Claude Code. An account several tools are signed in to (Pi on your Claude subscription, say) is one card, marked "Also used by Pi". Claude Desktop's login never gets a card of its own: an account Claude Code is signed in to as well stays that one card, and one only Desktop has is named like any other. Desktop keeps its login encrypted with a key macOS guards, so that account's card asks first: Allow Access… shows macOS's prompt once, and "Always Allow" keeps it silent after that. Antigravity's limits come from its own CLI: `agy usage --json` reports the shared pools and `agy login --status` the account, run with `agy`'s log sent to `/dev/null` and its self-update off. `agy` doesn't say the plan, so that alone is asked of Google, with a keychain login of the same account when one can be read without asking. Without an `agy` that has the command (1.5.22 and later), the app asks Google itself: Antigravity's access tokens last an hour; a new one is fetched with the login's refresh token, which Google doesn't rotate, and kept in memory only. The app's login and `agy`'s for the same Google account are one card. Accounts on a paid plan get the summary of their shared pools; others, which Google turns away from that summary, get each model's quota pooled the same way. Muse Code's limits are per-minute rates on Meta's API, with nothing to read them from.
 

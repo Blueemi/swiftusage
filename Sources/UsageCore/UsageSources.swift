@@ -19,6 +19,7 @@ public enum UsageSources {
             index(MuseTranscripts.self, root: MuseTranscripts.defaultRoot),
             index(PiTranscripts.self, root: PiTranscripts.defaultRoot),
             DevinSource(),
+            AmpSource(),
         ]
     }
 }

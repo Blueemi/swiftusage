@@ -198,6 +198,7 @@ private struct Caption: View {
             }
         }
         if accounts.isEmpty { return limits.isLoading ? "Reading your plan limits…" : "Costs are API-rate estimates from your local history." }
+        if state.provider == .amp { return "Costs are local estimates. Amp reports plan usage separately." }
         return "Costs are API-rate estimates from your local history."
     }
 

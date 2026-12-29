@@ -11,6 +11,23 @@ private let testsRememberedRoot = FileManager.default.temporaryDirectory
     .appendingPathComponent("swiftusage-tests-remembered-\(ProcessInfo.processInfo.processIdentifier)")
 
 struct LimitsTests {
+    @Test func ampReadsRemainingPoolsSeparatelyFromCreditsAndLinkedSubscriptions() {
+        let card = AmpLimits.limits("""
+        Signed in as example@example.org (example)
+        **Amp Free:** 0% remaining today (resets daily)
+        **Amp Megawatt Tier:** agent usage $32.50 of $50.00 remaining (65%), orb usage 1,600.0h of 2,000h a1.small orb hours remaining (80%) - period 2026-10-01 to 2026-11-01
+        **Individual credits:** $4.50 remaining
+        **Claude Subscription:** weekly limit 10% remaining
+        """)
+        #expect(card.plan == "Megawatt")
+        #expect(card.account == "example@example.org")
+        #expect(card.meters.map(\.id) == ["daily", "agent", "orb"])
+        #expect(card.meters.map(\.used) == [100, 17.5, 20])
+        #expect(card.meters.map(\.limit) == [100, 50, 100])
+        #expect(card.notes.map(\.value) == ["1,600.0h of 2,000h", "2026-11-01", "$4.50"])
+        #expect(AmpLimits.limits("unrecognized").problem != nil)
+    }
+
     let now = Date(timeIntervalSince1970: Timestamp.parse("2026-10-19T16:00:00Z")!)
 
     /// Sources that keep what they learn about logins in a folder of their own, not the app's: one per

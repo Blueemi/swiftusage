@@ -1,8 +1,8 @@
 import Foundation
 
-/// The coding agents whose local history the app reads, in T3 Code's order, then Devin.
+/// The coding agents whose local history the app reads, in T3 Code's order, then Devin and Amp.
 public enum Provider: String, CaseIterable, Codable, Sendable, Identifiable {
-    case codex, claude, cursor, grok, opencode, antigravity, muse, pi, devin
+    case codex, claude, cursor, grok, opencode, antigravity, muse, pi, devin, amp
 
     public var id: String { rawValue }
 
@@ -17,6 +17,7 @@ public enum Provider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .muse: "Muse Code"
         case .pi: "Pi"
         case .devin: "Devin"
+        case .amp: "Amp"
         }
     }
 

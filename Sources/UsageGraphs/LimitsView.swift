@@ -200,7 +200,8 @@ private struct MeterRow: View {
                     .contentTransition(.numericText(value: fraction))
                     .animation(Theme.Motion.roll, value: amount)
                     .frame(width: usedWidth, alignment: .trailing)
-                Text(LimitText.reset(meter, now: context.date))
+                Text(account.provider == .amp && meter.resetsAt == nil
+                     ? (remaining ? "Remaining" : "Used") : LimitText.reset(meter, now: context.date))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
