@@ -158,18 +158,26 @@ enum Command {
     struct Output: Sendable, Equatable {
         var status: Int32
         var text: String
+        /// What it printed to stderr, when that was asked for.
+        var errors = ""
     }
 
     /// What `url` printed to stdout and how it exited, run from `directory` with `environment` added to the
     /// app's. Nil when it couldn't start, or was still going after `timeout` seconds and was stopped.
     /// Stdout goes to a file rather than a pipe, so a helper the tool leaves running can't hold the reading
-    /// open, and a large answer can't stall it.
+    /// open, and a large answer can't stall it. With `keepingErrors`, stderr is kept too.
     static func run(_ url: URL, _ arguments: [String], in directory: URL? = nil, adding environment: [String: String] = [:],
-                    timeout: TimeInterval) async -> Output? {
+                    timeout: TimeInterval, keepingErrors: Bool = false) async -> Output? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("swiftusage-\(UUID().uuidString).out")
         guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]),
               let stdout = try? FileHandle(forWritingTo: file) else { return nil }
         defer { try? FileManager.default.removeItem(at: file) }
+        let errorFile = file.appendingPathExtension("err")
+        var stderr: FileHandle?
+        if keepingErrors, FileManager.default.createFile(atPath: errorFile.path, contents: nil, attributes: [.posixPermissions: 0o600]) {
+            stderr = try? FileHandle(forWritingTo: errorFile)
+        }
+        defer { if keepingErrors { try? FileManager.default.removeItem(at: errorFile) } }
         let process = Process()
         process.executableURL = url
         process.arguments = arguments
@@ -177,7 +185,7 @@ enum Command {
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
+        process.standardError = stderr ?? FileHandle.nullDevice
         let finished = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let wait = Wait(continuation)
             process.terminationHandler = { _ in wait.end(finished: true) }
@@ -193,8 +201,11 @@ enum Command {
             }
         }
         try? stdout.close()
+        try? stderr?.close()
         guard finished else { return nil }
-        return Output(status: process.terminationStatus, text: String(decoding: (try? Data(contentsOf: file)) ?? Data(), as: UTF8.self))
+        var output = Output(status: process.terminationStatus, text: String(decoding: (try? Data(contentsOf: file)) ?? Data(), as: UTF8.self))
+        if stderr != nil, let errors = try? Data(contentsOf: errorFile) { output.errors = String(decoding: errors.prefix(16_384), as: UTF8.self) }
+        return output
     }
 
     /// Waiting for a process to exit, which ends once: when it exits or when its time is up.

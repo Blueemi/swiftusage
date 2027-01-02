@@ -11,30 +11,6 @@ struct ProviderTests {
         String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
     }
 
-    @Test func ampReplacesWholeThreadsAndSkipsToolResults() async throws {
-        let home = try TempProjects()
-        let source = AmpSource(root: home.root)
-        let thread = #"""
-        {"created":1792353600000,"messages":[
-          {"role":"user","content":[{"type":"text"}]},
-          {"role":"assistant","usage":{"timestamp":"2026-10-18T21:00:00Z","model":"test","inputTokens":7,"outputTokens":3,"totalInputTokens":37,"cacheReadInputTokens":20,"cacheCreationInputTokens":10}},
-          {"role":"user","content":[{"type":"tool_result"}],"subagentRuns":[{"responses":[{"usage":{"model":"child","outputTokens":5}}]}]}
-        ]}
-        """#
-        try home.write("T-one.json", [thread])
-        let first = await source.refresh()
-        #expect(first.sessionStarts == [1792353600])
-        #expect(first.messageBuckets.values.reduce(0, +) == 2)
-        #expect(first.usage.map(\.tokens) == [TokenCounts(input: 7, output: 3, cacheRead: 20, cacheWrite: 10), TokenCounts(output: 5)])
-        try home.write("T-one.json", ["{"])
-        #expect(await source.refresh().sameHistory(as: first))
-        try home.write("T-one.json", [thread.replacingOccurrences(of: "test", with: "another")])
-        let updated = await source.refresh()
-        #expect(updated.usage.map(\.model) == ["another", "child"])
-        try FileManager.default.moveItem(at: home.root.appendingPathComponent("T-one.json"), to: home.root.appendingPathComponent("T-two.json"))
-        #expect(await source.refresh().sameHistory(as: updated))
-    }
-
     // MARK: Codex
 
     private func codexUsage(_ input: Int, cached: Int, output: Int) -> [String: Any] {

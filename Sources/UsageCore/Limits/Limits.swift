@@ -235,7 +235,7 @@ public enum LimitsSources {
                               missingSince: inout [String: Date], now: Date = Date()) -> [AccountLimits] {
         // A failed `amp usage` may not name the login. Reuse its last card only when unambiguous.
         var fresh = fresh
-        if let index = fresh.firstIndex(where: { $0.provider == .amp && $0.account == nil && $0.problem != nil }) {
+        if let index = fresh.firstIndex(where: { $0.provider == .amp && $0.id == AmpLimits.unnamed && $0.problem != nil }) {
             let known = accounts.filter { $0.provider == .amp }
             if known.count == 1 { fresh[index].id = known[0].id }
         }
