@@ -27,7 +27,7 @@ struct CLITests {
         (["--version"], .version),
         (["--dump", "--json", "--provider", "codex"], .dump(provider: .codex, cold: false, json: true)),
         (["--limits", "--json"], .limits(provider: nil, json: true)),
-        (["--dump", "--provider", "nope"], .usageError("unknown provider 'nope' (valid ids: codex, claude, cursor, grok, opencode, antigravity, muse, pi, devin)")),
+        (["--dump", "--provider", "nope"], .usageError("unknown provider 'nope' (valid ids: codex, claude, cursor, grok, opencode, antigravity, muse, pi, devin, amp)")),
     ] as [([String], CLI)])
     func arguments(_ arguments: [String], _ expected: CLI) {
         #expect(CLI.parse(arguments) == expected)

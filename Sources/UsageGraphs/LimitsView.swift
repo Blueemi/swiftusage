@@ -380,7 +380,11 @@ enum LimitText {
 
     /// `Resets in 3h 25m`, or `Not started` for a session that begins with the next message.
     static func reset(_ meter: LimitMeter, now: Date = Date()) -> String {
-        guard let reset = meter.resetsAt else { return meter.period.map { $0 <= 5 * 3600 ? "Not started" : "" } ?? "" }
+        guard let reset = meter.resetsAt else {
+            // Amp's free allowance resets daily at a time Amp doesn't give.
+            if meter.id == "amp-free", meter.period == 86_400 { return "Resets daily" }
+            return meter.period.map { $0 <= 5 * 3600 ? "Not started" : "" } ?? ""
+        }
         return "Resets in " + countdown(reset.timeIntervalSince(now))
     }
 

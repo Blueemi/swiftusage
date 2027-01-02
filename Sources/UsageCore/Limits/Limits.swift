@@ -205,7 +205,7 @@ public protocol LimitsSource: Sendable {
 public enum LimitsSources {
     /// In the provider picker's order. Pi comes after the tools whose logins it may share, so their cards win.
     public static func all() -> [any LimitsSource] {
-        [CodexLimits(), ClaudeLimits(), CursorLimits(), GrokLimits(), OpenCodeLimits(), AntigravityLimits(), PiLimits(), DevinLimits()]
+        [CodexLimits(), ClaudeLimits(), CursorLimits(), GrokLimits(), OpenCodeLimits(), AntigravityLimits(), PiLimits(), DevinLimits(), AmpLimits()]
     }
 
     /// Every source's accounts, read side by side, in the provider picker's order. An account several
@@ -233,6 +233,12 @@ public enum LimitsSources {
     /// Accounts of providers that weren't asked wait as they were.
     public static func update(_ accounts: [AccountLimits], with fresh: [AccountLimits], asked: Set<Provider>,
                               missingSince: inout [String: Date], now: Date = Date()) -> [AccountLimits] {
+        // A failed `amp usage` may not name the login. Reuse its last card only when unambiguous.
+        var fresh = fresh
+        if let index = fresh.firstIndex(where: { $0.provider == .amp && $0.id == AmpLimits.unnamed && $0.problem != nil }) {
+            let known = accounts.filter { $0.provider == .amp }
+            if known.count == 1 { fresh[index].id = known[0].id }
+        }
         let previous = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let found = Set(fresh.map(\.id))
         func name(_ account: AccountLimits) -> String { account.provider.rawValue + "|" + (account.account ?? "") }

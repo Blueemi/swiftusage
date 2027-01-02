@@ -302,7 +302,8 @@ enum Limits {
                         case .dollars: "\(Format.dollars(meter.used)) of \(Format.dollars(meter.limit))"
                         case .count: "\(Format.grouped(Int(saturating: meter.used))) of \(Format.grouped(Int(saturating: meter.limit)))"
                         }
-                        let reset = meter.resetsAt.map { "resets " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "not started"
+                        let reset = meter.resetsAt.map { "resets " + $0.formatted(date: .abbreviated, time: .shortened) }
+                            ?? LimitText.reset(meter).lowercased()
                         let projection = pace.atReset.map { String(format: "  ~%.0f%% at reset", $0 * 100) } ?? ""
                         print("   \(meter.label.padding(toLength: 16, withPad: " ", startingAt: 0)) \(used.padding(toLength: 16, withPad: " ", startingAt: 0)) \(reset)  [\(pace.verdict)]\(projection)")
                     }

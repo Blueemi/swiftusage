@@ -151,6 +151,7 @@ private struct Caption: View {
         if state.tab == .limits { return limitsText }
         guard store.hasLoaded, let stats = store.stats[provider]?[state.range] else { return "Reading your coding agents' history…" }
         if let provider, !store.providersWithData.contains(provider) {
+            if provider == .amp { return "No Amp history yet. It's fetched from Amp's servers when you're signed in." }
             return "No \(provider.name) history found on this Mac yet."
         }
         if provider == nil, store.providersWithData.isEmpty {
@@ -186,7 +187,10 @@ private struct Caption: View {
         if let hover = state.chartHover { return hover }
         let accounts = limits.accounts(for: state.provider)
         let readings = accounts.flatMap { account in account.meters.map { (account, $0, Pace($0)) } }
-        if let (account, meter, pace) = readings.filter({ $0.2.verdict == .reached || $0.2.verdict == .over }).max(by: { $0.1.fraction < $1.1.fraction }) {
+        // Only a limit with something to say here, so one without a reset time doesn't hide the others.
+        let pressing = readings.filter { $0.2.runsOut != nil || ($0.2.verdict == .reached && $0.1.resetsAt != nil) }
+            .filter { $0.2.verdict == .reached || $0.2.verdict == .over }
+        if let (account, meter, pace) = pressing.max(by: { $0.1.fraction < $1.1.fraction }) {
             // The provider, or the account's own name when the provider has several, so the line fits.
             let several = accounts.filter { $0.provider == account.provider }.count > 1
             let who = several ? account.account ?? account.provider.name : account.provider.name
@@ -198,6 +202,7 @@ private struct Caption: View {
             }
         }
         if accounts.isEmpty { return limits.isLoading ? "Reading your plan limits…" : "Costs are API-rate estimates from your local history." }
+        if state.provider == .amp { return "Costs are API-rate estimates, not what Amp charged." }
         return "Costs are API-rate estimates from your local history."
     }
 
