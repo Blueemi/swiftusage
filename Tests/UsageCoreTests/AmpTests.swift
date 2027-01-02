@@ -67,7 +67,8 @@ struct AmpTests {
         """, now: now)
         #expect(older.plan == "Gigawatt")
         #expect(older.meters.map(\.used) == [5.5, 27, 9])
-        #expect(older.meters[1].resetsAt.map { abs($0.timeIntervalSince(now) - 5 * 86_400) <= 43_200 } == true)
+        let ahead = older.meters[1].resetsAt?.timeIntervalSince(now) ?? 0
+        #expect(abs(ahead - 5 * 86_400) <= 43_200)
         #expect(AmpLimits.limits("**Amp Megawatt Subscription:** 68% other usage and 97% orb usage remaining").plan == "Megawatt")
         #expect(AmpLimits.limits("unrecognized").problemKind == .unexpectedResponse)
     }
@@ -229,7 +230,12 @@ struct AmpTests {
             }
         }
 
-        func take() -> [String] { exported.withLock { defer { $0 = [] }; return $0.sorted() } }
+        func take() -> [String] {
+            exported.withLock { ids in
+                defer { ids = [] }
+                return ids.sorted()
+            }
+        }
     }
 
     @Test func fetchesOnlyWhatChanged() async {

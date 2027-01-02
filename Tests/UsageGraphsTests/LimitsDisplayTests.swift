@@ -6,10 +6,10 @@ import UsageCore
 struct LimitsDisplayTests {
     let now = Date(timeIntervalSince1970: 1_792_425_600)
 
-    @Test func ampsFreeAllowanceResetsDaily() {
+    @Test func ampsFreeAllowanceResetsDaily() throws {
         #expect(LimitText.reset(.percent("amp-free", "Daily free", used: 10, resetsAt: nil, period: 86_400)) == "Resets daily")
-        let logo = ProviderLogo.nsImage(.amp)
-        #expect(logo != nil && logo?.size.width == logo?.size.height)
+        let logo = try #require(ProviderLogo.nsImage(.amp))
+        #expect(logo.size.width == logo.size.height)
     }
 
     @Test func percentRoundsDownForBothUsedAndRemaining() {
